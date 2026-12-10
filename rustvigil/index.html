@@ -1778,7 +1778,7 @@ const groundCv = document.createElement('canvas'); groundCv.width = MAP * TW + T
       if (fy < 0.16 || fx < 0.12){ r *= 1.16; gg *= 1.14; b *= 1.1; }
       if (fy > 0.84 || fx > 0.88){ r *= 0.78; gg *= 0.76; b *= 0.84; }
       if (e < 0.075){ const m = fbm(wx * 4 + 11, wy * 4) > 0.5; r = m ? 0.16 : 0.1; gg = m ? 0.2 : 0.085; b = m ? 0.11 : 0.12; }
-      const warm = clamp(1 - dc / 6.8, 0, 1) * 0.55; r = r + warm * 0.2; gg = gg + warm * 0.09; b = b - warm * 0.02;
+      const warm = Math.max(0, Math.min(1, 1 - dc / 6.8)) * 0.55; r = r + warm * 0.2; gg = gg + warm * 0.09; b = b - warm * 0.02;
       if (fbm(wx * 0.5 + 21, wy * 0.5 + 3) > 0.68 && e >= 0.075){ r = 0.24; gg = 0.17; b = 0.36; if (fine < 0.04){ r = 0.5; gg = 0.4; b = 0.62; } }
       bump = false;
     } else {

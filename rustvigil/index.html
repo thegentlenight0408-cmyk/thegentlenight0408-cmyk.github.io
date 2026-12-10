@@ -27,14 +27,36 @@ const sctx = screen.getContext('2d');
 const buf = document.createElement('canvas'); buf.width = VW; buf.height = VH;
 const ctx = buf.getContext('2d'); ctx.imageSmoothingEnabled = false;
 let SCALE = 2;
+let DPR = 1;
 function resize(){
   const fit = Math.min(innerWidth / VW, innerHeight / VH);
   SCALE = fit >= 2 ? Math.floor(fit) : Math.max(0.5, fit);
-  screen.width = Math.round(VW * SCALE); screen.height = Math.round(VH * SCALE);
+  DPR = Math.min(3, window.devicePixelRatio || 1);
+  screen.width = Math.round(VW * SCALE * DPR); screen.height = Math.round(VH * SCALE * DPR);
+  screen.style.width = Math.round(VW * SCALE) + 'px'; screen.style.height = Math.round(VH * SCALE) + 'px';
   screen.style.marginTop = Math.floor((innerHeight - VH * SCALE) / 2) + 'px';
   sctx.imageSmoothingEnabled = false;
 }
 addEventListener('resize', resize); resize();
+// 文字改在高解析度畫面上畫：先記下，像素畫面放大後再以實際解析度繪製
+const TXT = [];
+const _fillText = ctx.fillText.bind(ctx);
+ctx.fillText = function(s, x, y, mw){
+  const m = ctx.getTransform();
+  TXT.push([String(s), x, y, mw, ctx.font, ctx.fillStyle, ctx.globalAlpha, ctx.textAlign, ctx.textBaseline, m.a, m.b, m.c, m.d, m.e, m.f]);
+};
+function present(){
+  const k = SCALE * DPR;
+  sctx.setTransform(1, 0, 0, 1, 0, 0);
+  sctx.drawImage(buf, 0, 0, screen.width, screen.height);
+  for (const q of TXT){
+    sctx.setTransform(q[9] * k, q[10] * k, q[11] * k, q[12] * k, q[13] * k, q[14] * k);
+    sctx.font = q[4]; sctx.fillStyle = q[5]; sctx.globalAlpha = q[6]; sctx.textAlign = q[7]; sctx.textBaseline = q[8];
+    if (q[3] !== undefined) sctx.fillText(q[0], q[1], q[2], q[3]); else sctx.fillText(q[0], q[1], q[2]);
+  }
+  sctx.setTransform(1, 0, 0, 1, 0, 0); sctx.globalAlpha = 1;
+  TXT.length = 0;
+}
 
 // ===== 調色盤 =====
 const P = {
@@ -4158,10 +4180,10 @@ function drawSelect(){
 function loop(now){
   const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now; t += dt;
   { const slow = dt > 0.026; PX.tick(select.on || title.on ? (slow ? 10 : 14) : (slow ? (TOUCH.on ? 3 : 5) : (TOUCH.on ? 6 : 9))); }
-  if (title.on){ drawTitle(); sctx.drawImage(buf, 0, 0, VW * SCALE, VH * SCALE); requestAnimationFrame(loop); return; }
-  if (select.on){ updateSelect(); drawSelect(); sctx.drawImage(buf, 0, 0, VW * SCALE, VH * SCALE); requestAnimationFrame(loop); return; }
+  if (title.on){ drawTitle(); present(); requestAnimationFrame(loop); return; }
+  if (select.on){ updateSelect(); drawSelect(); present(); requestAnimationFrame(loop); return; }
   update(dt); draw();
-  sctx.drawImage(buf, 0, 0, VW * SCALE, VH * SCALE);
+  present();
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);

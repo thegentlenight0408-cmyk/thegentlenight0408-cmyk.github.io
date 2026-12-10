@@ -2230,14 +2230,25 @@ screen.addEventListener('touchstart', e => { e.preventDefault(); audioInit();
 screen.addEventListener('touchmove', e => { e.preventDefault(); touchUpdate(touchList(e)); }, { passive: false });
 screen.addEventListener('touchend', e => { e.preventDefault(); touchUpdate(touchList(e)); }, { passive: false });
 screen.addEventListener('touchcancel', e => { touchUpdate([]); });
+// 「互」按鈕上顯示目前能做的動作（兩個字）
+function touchAction(){
+  if (!hint || hint.indexOf('［空白］') !== 0) return '';
+  const h = hint.slice(4);
+  const map = [['拆解', '拆解'], ['回收燃料', '回收'], ['回收方舟', '回收'], ['添加燃料', '添火'], ['招募', '招募'], ['打開派遣', '派遣'], ['打開補給', '開箱'], ['安裝', '安裝'], ['打造', '打造'], ['投入', '投資'], ['投資', '投資'], ['砍倒', '砍樹'], ['蓋', '建造'], ['升級', '升級']];
+  for (const [k, v] of map) if (h.indexOf(k) >= 0) return v;
+  return '互';
+}
 function drawTouchUI(){
   if (!TOUCH.on || select.on) return;
   ctx.globalAlpha = 0.55;
   if (TOUCH.stick){ const s2 = TOUCH.stick; ctx.strokeStyle = P.bone; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(s2.ox, s2.oy, 22, 0, 7); ctx.stroke();
     const dx = s2.x - s2.ox, dy = s2.y - s2.oy, L = Math.min(22, Math.hypot(dx, dy)), a = Math.atan2(dy, dx); ctx.fillStyle = P.bone; ctx.beginPath(); ctx.arc(s2.ox + Math.cos(a) * L, s2.oy + Math.sin(a) * L, 9, 0, 7); ctx.fill(); }
   else { ctx.strokeStyle = P.bone; ctx.beginPath(); ctx.arc(46, VH - 46, 22, 0, 7); ctx.stroke(); text('移動', 36, VH - 43, P.bone); }
-  for (const b of TBTN){ ctx.fillStyle = TOUCH.btns[b.k] ? P.flame : 'rgba(20,16,14,.8)'; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 7); ctx.fill(); ctx.strokeStyle = P.bone; ctx.stroke();
-    ctx.font = '10px monospace'; ctx.fillStyle = P.bone; const w = ctx.measureText(b.label).width; ctx.fillText(b.label, b.x - w / 2, b.y + 4); }
+  const act = touchAction();
+  for (const b of TBTN){ const ready = b.k === 'Space' && act; ctx.fillStyle = TOUCH.btns[b.k] ? P.flame : ready ? 'rgba(120,70,20,.9)' : 'rgba(20,16,14,.8)'; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 7); ctx.fill(); ctx.strokeStyle = ready ? P.flame : P.bone; ctx.lineWidth = ready ? 2 : 1; ctx.stroke(); ctx.lineWidth = 1;
+    if (ready){ ctx.globalAlpha = 0.35 + 0.25 * Math.sin(performance.now() / 180); ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 4, 0, 7); ctx.stroke(); ctx.globalAlpha = 0.55; }
+    const lb = ready ? act : b.label;
+    ctx.font = '10px monospace'; ctx.fillStyle = P.bone; const w = ctx.measureText(lb).width; ctx.fillText(lb, b.x - w / 2, b.y + 4); }
   ctx.globalAlpha = 1;
 }
 function drawOverlayUI(){
@@ -2696,14 +2707,16 @@ function drawDialog(){
   ctx.font = '11px monospace'; ctx.fillStyle = P.bone; ctx.fillText(shown, 90, VH - 58);
   if (shown.length >= line.length && Math.floor(t * 2) % 2) text((TOUCH.on ? '點一下' : '空白鍵') + '繼續 ▶  ' + (prog.dlgI + 1) + '/' + D.dlg.length, VW - 150, VH - 30, P.sand);
 }
+// 觸控裝置沒有空白鍵：提示文字改成指向「互」按鈕
+function keyLbl(s){ return TOUCH.on ? s.replace(/［空白］/g, '［互］').replace(/按空白/g, '按「互」') : s; }
 function drawObjectives(y0){
   const C = CHAPTERS[prog.ch]; if (!C || prog.dlg) return y0;
   const rows = C.objs.length + 1, h = rows * 11 + 4;
-  ctx.font = '9px monospace'; let wmax = 150; C.objs.forEach(o => { const tt = typeof o.t === 'function' ? o.t() : o.t; wmax = Math.max(wmax, ctx.measureText('□ ' + tt).width + 10); });
+  ctx.font = '9px monospace'; let wmax = 150; C.objs.forEach(o => { const tt = keyLbl(typeof o.t === 'function' ? o.t() : o.t); wmax = Math.max(wmax, ctx.measureText('□ ' + tt).width + 10); });
   ctx.fillStyle = 'rgba(11,9,8,.78)'; ctx.fillRect(4, y0, wmax, h);
   ctx.font = '9px monospace'; ctx.fillStyle = P.flame; ctx.fillText(C.title, 8, y0 + 10);
   let firstOpen = -1;
-  C.objs.forEach((o, i) => { const ok = o.ok(); if (!ok && firstOpen < 0) firstOpen = i; const tt = typeof o.t === 'function' ? o.t() : o.t;
+  C.objs.forEach((o, i) => { const ok = o.ok(); if (!ok && firstOpen < 0) firstOpen = i; const tt = keyLbl(typeof o.t === 'function' ? o.t() : o.t);
     ctx.fillStyle = ok ? '#7fff5a' : (i === firstOpen ? P.bone : P.dust); ctx.fillText((ok ? '✔ ' : '□ ') + tt, 8, y0 + 21 + i * 11); });
   prog.focus = firstOpen >= 0 ? C.objs[firstOpen] : null;
   return y0 + h + 2;
@@ -2976,9 +2989,11 @@ function interact(dt){
   const target = nearestInteract();
   if (target) hint = target.kind === 'scrap' ? '［空白］拆解廢鐵' : '［空白］回收燃料桶';
   else if (nearFire) hint = res.fuel > 0 ? '［空白］添加燃料到營火' : '營火需要燃料';
-  if (!(keys.Space) || actCd > 0) return;
+  // 觸控：站在廢鐵／燃料桶旁自動拆解，不用一直按「互」
+  const autoHarvest = TOUCH.on && target && !keys.Space;
+  if (!(keys.Space || autoHarvest) || actCd > 0) return;
   if (target){
-    actCd = 0.32; sfx('drill'); target.hp -= mech.mods.has('drill') ? 2 : 1; target.shake = 0.15;
+    actCd = autoHarvest ? 0.4 : 0.32; sfx('drill'); target.hp -= mech.mods.has('drill') ? 2 : 1; target.shake = 0.15;
     burst(target.x, target.y, target.kind === 'scrap' ? P.steel3 : P.tox, 5);
     if (target.hp <= 0){
       stats.harvest++;
@@ -3999,9 +4014,10 @@ function drawHUD(){
     ctx.globalAlpha = 1;
   }
   if (hint && !ark.won && !ark.launch){
-    ctx.font = '10px monospace'; const w = ctx.measureText(hint).width + 10;
+    const hs = keyLbl(hint);
+    ctx.font = '10px monospace'; const w = ctx.measureText(hs).width + 10;
     ctx.fillStyle = 'rgba(11,9,8,.75)'; ctx.fillRect((VW - w) / 2, VH - 24, w, 16);
-    text(hint, (VW - w) / 2 + 5, VH - 12, P.bone);
+    text(hs, (VW - w) / 2 + 5, VH - 12, P.bone);
   }
 }
 const ashes = Array.from({ length: 60 }, () => ({ x: Math.random() * VW, y: Math.random() * VH, s: 0.3 + Math.random() * 0.7 }));

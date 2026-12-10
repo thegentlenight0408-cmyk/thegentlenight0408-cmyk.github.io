@@ -1768,8 +1768,21 @@ const groundCv = document.createElement('canvas'); groundCv.width = MAP * TW + T
       if (fine < 0.02){ r = 0.4; gg = 0.55; b = 0.25; }
     } else if (n2 < 0.36 || dc > 26){
       const v = 0.18 + n * 0.12; r = v * 1.08; gg = v; b = v * 0.92;
+    } else if (dc < 6.8){
+      // 中央廣場：交錯排列的石板路，縫隙長苔蘚，靠近營火偏暖，局部積水反射紫色天空
+      const S = 2.3, row = Math.floor(wy * S), sxx = wx * S + (row & 1) * 0.5, col = Math.floor(sxx);
+      const fx = sxx - col, fy = wy * S - row, hs = hash2(col * 7 + 3, row * 13 + 5);
+      const e = Math.min(fx, 1 - fx, fy, 1 - fy);
+      let v = 0.32 + hs * 0.1 + fbm(wx * 3, wy * 3) * 0.05;
+      r = v * 0.98; gg = v * 0.92; b = v * 1.12;
+      if (fy < 0.16 || fx < 0.12){ r *= 1.16; gg *= 1.14; b *= 1.1; }
+      if (fy > 0.84 || fx > 0.88){ r *= 0.78; gg *= 0.76; b *= 0.84; }
+      if (e < 0.075){ const m = fbm(wx * 4 + 11, wy * 4) > 0.5; r = m ? 0.16 : 0.1; gg = m ? 0.2 : 0.085; b = m ? 0.11 : 0.12; }
+      const warm = clamp(1 - dc / 6.8, 0, 1) * 0.55; r = r + warm * 0.2; gg = gg + warm * 0.09; b = b - warm * 0.02;
+      if (fbm(wx * 0.5 + 21, wy * 0.5 + 3) > 0.68 && e >= 0.075){ r = 0.24; gg = 0.17; b = 0.36; if (fine < 0.04){ r = 0.5; gg = 0.4; b = 0.62; } }
+      bump = false;
     } else {
-      const v = (dc < 6.5 ? 0.36 : 0.3) + n * 0.12; r = v * 1.22; gg = v; b = v * 0.76;
+      const v = 0.3 + n * 0.12; r = v * 1.22; gg = v; b = v * 0.76;
       if (fbm(wx * 0.6 + 5, wy * 0.6) > 0.68){ r = 0.3; gg = 0.28; b = 0.15; }
       if (fine < 0.015){ r = 0.62; gg = 0.56; b = 0.46; }
     }
@@ -3068,7 +3081,7 @@ function drawFog(cx, cy){
     const p = iso(x, y), sx = p.x - cx, sy = p.y - cy;
     if (sx < -TW || sx > VW + TW || sy < -TH * 2 || sy > VH + TH) continue;
     const edge = (x > 0 && explored[y * MAP + x - 1]) || (y > 0 && explored[(y - 1) * MAP + x]) || (x < MAP - 1 && explored[y * MAP + x + 1]) || (y < MAP - 1 && explored[(y + 1) * MAP + x]);
-    ctx.fillStyle = edge ? 'rgba(10,8,12,.72)' : 'rgba(10,8,12,.95)';
+    ctx.fillStyle = edge ? 'rgba(20,14,34,.38)' : 'rgba(20,14,34,.6)';
     ctx.beginPath(); ctx.moveTo(sx, sy - 1); ctx.lineTo(sx + TW / 2 + 1, sy + TH / 2); ctx.lineTo(sx, sy + TH + 1); ctx.lineTo(sx - TW / 2 - 1, sy + TH / 2); ctx.closePath(); ctx.fill();
   }
 }

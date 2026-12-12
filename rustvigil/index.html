@@ -445,6 +445,35 @@ function mechSpr(id, dir, f, opt, prio){
   for (let ff = 0; ff < 4; ff++){ const t2 = PX.SPR[PX.mechKey(id, dir, ff, opt)]; if (t2) return t2; }
   return { img: chassisImg(id, dir, f, opt), ox: 44, oy: 76 };
 }
+// 射擊後座僅處理已檢視的鐵砧上半身；腳底、世界座標與碰撞完全不動。
+const ANVIL_RECOIL = new WeakMap();
+function playerMechSpr(f, prio){
+  const active = mech.recoil > 0 && !mech.dead;
+  const dir = active ? mech.shotDir : mech.dir;
+  const base = mechSpr(mech.chassis, dir, f, mechOpt(), prio);
+  if (!active || mech.chassis !== 'anvil') return base;
+  const amount = mech.recoil / mech.recoilDuration * mech.recoilPower;
+  const dx = Math.round(-mech.shotVector.x * amount), dy = Math.round(-mech.shotVector.y * amount);
+  if (!dx && !dy) return base;
+  let cache = ANVIL_RECOIL.get(base.img);
+  if (!cache){ cache = new Map(); ANVIL_RECOIL.set(base.img, cache); }
+  const key = dx + ',' + dy;
+  if (!cache.has(key)){
+    const w = base.img.width, h = base.img.height, pad = 4;
+    const cv = document.createElement('canvas'); cv.width = w + pad * 2; cv.height = h + pad * 2;
+    const g = cv.getContext('2d'); g.imageSmoothingEnabled = false;
+    // 腰部漸漸吸收位移，膝下完整保留原姿勢，不切開或晃動整張圖。
+    for (let y = -pad; y < h; y++){
+      const weight = Math.max(0, Math.min(1, (43 - y) / 10));
+      // 從輸出列回查來源，避免正向搬移跳列，讓裝甲出現透明裂縫。
+      const srcY = Math.round(y - dy * weight);
+      if (srcY < 0 || srcY >= h) continue;
+      g.drawImage(base.img, 0, srcY, w, 1, pad + Math.round(dx * weight), pad + y, w, 1);
+    }
+    cache.set(key, { img: cv, ox: base.ox + pad, oy: base.oy + pad });
+  }
+  return cache.get(key);
+}
 function mechImg(dir, f){ return chassisImg(mech.chassis, dir, f, { weapon: mech.weapons[mech.wi], drill: mech.mods.has('drill'), jump: mech.mods.has('jump') }); }
 const WORKSHOP = renderVoxels((() => { const B = [], b = (x, y, z, w, d, h, c, glow) => B.push({ x, y, z, w, d, h, c, glow });
   b(-12, -10, 0, 24, 20, 14, '#5a5a5c'); b(-13, -11, 14, 26, 22, 2, '#8e4a2a'); b(12, -6, 0, 1, 12, 11, '#1a1614');
@@ -2273,7 +2302,7 @@ function drawJuice(cx, cy){
   for (const s2 of eShots){ const q = iso(s2.x, s2.y), X = Math.round(q.x - cx), Y = Math.round(q.y - cy - s2.z * 8 - 6); ctx.fillStyle = '#3e8a24'; ctx.fillRect(X - 2, Y - 2, 5, 5); ctx.fillStyle = '#9fff6a'; ctx.fillRect(X - 1, Y - 1, 2, 2); ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.fillRect(X - 2, Math.round(q.y - cy), 4, 2); }
   ctx.font = '8px monospace';
   for (const n of dmgNums){ const q = iso(n.x, n.y); ctx.fillStyle = n.life > 0.45 ? '#ffffff' : '#ffd36b'; ctx.fillText(String(n.v), Math.round(q.x - cx + n.ox), Math.round(q.y - cy - 22 - (0.6 - n.life) * 30)); }
-  if (muzzle > 0 && !mech.dead){ const q = iso(mech.x, mech.y), dirs = [[1, 0], [0, 1], [-1, 0], [0, -1]], d = dirs[mech.dir], f = iso(mech.x + d[0] * 1.4, mech.y + d[1] * 1.4);
+  if (muzzle > 0 && !mech.dead){ const q = iso(mech.x, mech.y), dirs = [[1, 0], [0, 1], [-1, 0], [0, -1]], d = dirs[mech.recoil > 0 ? mech.shotDir : mech.dir], f = iso(mech.x + d[0] * 1.4, mech.y + d[1] * 1.4);
     const X = Math.round(f.x - cx), Y = Math.round(f.y - cy - 30);
     ctx.fillStyle = '#fff2b0'; ctx.fillRect(X - 3, Y - 3, 6, 6); ctx.fillStyle = 'rgba(255,200,80,.5)'; ctx.fillRect(X - 6, Y - 1, 12, 2); ctx.fillRect(X - 1, Y - 6, 2, 12); }
   if (hurtFlash > 0){ const g = ctx.createRadialGradient(VW / 2, VH / 2, VH * 0.3, VW / 2, VH / 2, VW * 0.6); g.addColorStop(0, 'rgba(200,20,10,0)'); g.addColorStop(1, 'rgba(200,20,10,' + hurtFlash + ')'); ctx.fillStyle = g; ctx.fillRect(0, 0, VW, VH); }
@@ -3635,6 +3664,7 @@ function fire(from, to, dmg, spd, col){
 }
 function updateCombat(dt){
   shake = Math.max(0, shake - dt * 12);
+  mech.recoil = Math.max(0, (mech.recoil || 0) - dt);
   if (mech.dead){
     mech.dead -= dt;
     if (mech.dead <= 0){ mech.dead = 0; mech.hp = mech.hpMax; mech.x = camp.x + 1.5; mech.y = camp.y + 1.5; banner('機甲重新啟動'); }
@@ -3645,6 +3675,12 @@ function updateCombat(dt){
       const e = nearestEnemy(mech, w === 'rail' ? 10 : 6);
       const dirs = [[1, 0], [0, 1], [-1, 0], [0, -1]];
       const to = e || { x: mech.x + dirs[mech.dir][0] * 5, y: mech.y + dirs[mech.dir][1] * 5 };
+      const ax = to.x - mech.x, ay = to.y - mech.y, shot = iso(ax, ay), length = Math.hypot(shot.x, shot.y) || 1;
+      mech.shotDir = Math.abs(ax) > Math.abs(ay) ? (ax > 0 ? 0 : 2) : (ay > 0 ? 1 : 3);
+      mech.shotVector = { x: shot.x / length, y: shot.y / length };
+      mech.recoilDuration = w === 'gatling' ? 0.12 : w === 'shotgun' ? 0.18 : 0.22;
+      mech.recoilPower = w === 'gatling' ? 2 : 3;
+      mech.recoil = mech.recoilDuration;
       if (w === 'gatling'){ mech.cd = 0.16; fire(mech, to, 2, 16, P.flame); shake = Math.max(shake, 1); sfx('gat'); muzzle = 0.05; casings(); }
       else if (w === 'shotgun'){ sfx('shot'); muzzle = 0.08;
         mech.cd = 0.6; const a0 = Math.atan2(to.y - mech.y, to.x - mech.x);
@@ -3873,7 +3909,7 @@ function draw(){
         const f = mech.moving ? Math.floor(mech.anim) % 4 : 0;
         if (mech.hit) ctx.filter = 'brightness(3)';
         const jz = mech.jt > 0 ? Math.sin((1 - mech.jt / 0.38) * Math.PI) * 14 : 0;
-        const ms = mechSpr(mech.chassis, mech.dir, f, mechOpt(), true); ctx.drawImage(ms.img, Math.round(sx - ms.ox), Math.round(sy - ms.oy - jz)); ctx.filter = 'none';
+        const ms = playerMechSpr(f, true); ctx.drawImage(ms.img, Math.round(sx - ms.ox), Math.round(sy - ms.oy - jz)); ctx.filter = 'none';
         if (mech.shield > 0){ ctx.strokeStyle = 'rgba(90,208,255,' + (0.25 + (mech.shieldHit ? 0.5 : 0) + Math.sin(t * 6) * 0.08) + ')'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(sx, sy - 24 - jz, 22, 30, 0, 0, 7); ctx.stroke(); }
         // 受損冒煙與火花
         if (mech.hp < mech.hpMax * 0.4 && Math.random() < 0.35) parts.push({ x: mech.x + (Math.random() - 0.5) * 0.6, y: mech.y + (Math.random() - 0.5) * 0.6, z: 4, vx: 0.3, vy: -0.2, vz: 1, life: 1.2, c: Math.random() < 0.7 ? '#2a2422' : '#4a403a' });
@@ -3887,7 +3923,7 @@ function draw(){
   drawDrops(cx, cy);
   // 被建築擋住時的機甲剪影
   if (!mech.dead){ const q = iso(mech.x, mech.y), f = mech.moving ? Math.floor(mech.anim) % 4 : 0, jz = mech.jt > 0 ? Math.sin((1 - mech.jt / 0.38) * Math.PI) * 14 : 0;
-    ctx.globalAlpha = 0.28; { const ms = mechSpr(mech.chassis, mech.dir, f, mechOpt()); ctx.drawImage(ms.img, Math.round(q.x - cx - ms.ox), Math.round(q.y - cy - ms.oy - jz)); } ctx.globalAlpha = 1; }
+    ctx.globalAlpha = 0.28; { const ms = playerMechSpr(f); ctx.drawImage(ms.img, Math.round(q.x - cx - ms.ox), Math.round(q.y - cy - ms.oy - jz)); } ctx.globalAlpha = 1; }
   // 掉落物、粒子、浮字
   for (const p of pickups){
     const q = iso(p.x, p.y), sx = Math.round(q.x - cx), sy = Math.round(q.y - cy - p.z * 8);

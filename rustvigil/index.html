@@ -474,6 +474,28 @@ function playerMechSpr(f, prio){
   }
   return cache.get(key);
 }
+// 原始鐵砧裁圖的槍管出口（非換裝素材）；背向左的出口被手臂遮住，取可見外緣。
+const ANVIL_MUZZLE = [[23, 37], [34, 38], [2, 32], [46, 31]];
+function playerMuzzle(){
+  const dir = mech.recoil > 0 ? mech.shotDir : mech.dir;
+  const q = iso(mech.x, mech.y), im = GPT_MECH.anvil[dir];
+  if (mech.chassis !== 'anvil' || !im.complete || !im.naturalWidth){
+    const d = [[1, 0], [0, 1], [-1, 0], [0, -1]][dir], f = iso(mech.x + d[0] * 1.4, mech.y + d[1] * 1.4);
+    return { x: f.x, y: f.y - 30 };
+  }
+  let [x, y] = ANVIL_MUZZLE[dir];
+  if (mech.recoil > 0){
+    const amount = mech.recoil / mech.recoilDuration * mech.recoilPower;
+    const dx = Math.round(-mech.shotVector.x * amount), dy = Math.round(-mech.shotVector.y * amount);
+    // 沿用後座圖的回查列規則，讓火光跟著槍口，而非跟著機甲中心。
+    for (let row = y - 4; row <= y + 4; row++){
+      const weight = Math.max(0, Math.min(1, (43 - row) / 10));
+      if (Math.round(row - dy * weight) === y){ x += Math.round(dx * weight); y = row; break; }
+    }
+  }
+  const jz = mech.jt > 0 ? Math.sin((1 - mech.jt / 0.38) * Math.PI) * 14 : 0;
+  return { x: q.x + x - Math.floor(im.naturalWidth / 2), y: q.y + y - (im.naturalHeight - 3) - jz };
+}
 function mechImg(dir, f){ return chassisImg(mech.chassis, dir, f, { weapon: mech.weapons[mech.wi], drill: mech.mods.has('drill'), jump: mech.mods.has('jump') }); }
 const WORKSHOP = renderVoxels((() => { const B = [], b = (x, y, z, w, d, h, c, glow) => B.push({ x, y, z, w, d, h, c, glow });
   b(-12, -10, 0, 24, 20, 14, '#5a5a5c'); b(-13, -11, 14, 26, 22, 2, '#8e4a2a'); b(12, -6, 0, 1, 12, 11, '#1a1614');
@@ -2302,8 +2324,8 @@ function drawJuice(cx, cy){
   for (const s2 of eShots){ const q = iso(s2.x, s2.y), X = Math.round(q.x - cx), Y = Math.round(q.y - cy - s2.z * 8 - 6); ctx.fillStyle = '#3e8a24'; ctx.fillRect(X - 2, Y - 2, 5, 5); ctx.fillStyle = '#9fff6a'; ctx.fillRect(X - 1, Y - 1, 2, 2); ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.fillRect(X - 2, Math.round(q.y - cy), 4, 2); }
   ctx.font = '8px monospace';
   for (const n of dmgNums){ const q = iso(n.x, n.y); ctx.fillStyle = n.life > 0.45 ? '#ffffff' : '#ffd36b'; ctx.fillText(String(n.v), Math.round(q.x - cx + n.ox), Math.round(q.y - cy - 22 - (0.6 - n.life) * 30)); }
-  if (muzzle > 0 && !mech.dead){ const q = iso(mech.x, mech.y), dirs = [[1, 0], [0, 1], [-1, 0], [0, -1]], d = dirs[mech.recoil > 0 ? mech.shotDir : mech.dir], f = iso(mech.x + d[0] * 1.4, mech.y + d[1] * 1.4);
-    const X = Math.round(f.x - cx), Y = Math.round(f.y - cy - 30);
+  if (muzzle > 0 && !mech.dead){ const f = playerMuzzle();
+    const X = Math.round(f.x - cx), Y = Math.round(f.y - cy);
     ctx.fillStyle = '#fff2b0'; ctx.fillRect(X - 3, Y - 3, 6, 6); ctx.fillStyle = 'rgba(255,200,80,.5)'; ctx.fillRect(X - 6, Y - 1, 12, 2); ctx.fillRect(X - 1, Y - 6, 2, 12); }
   if (hurtFlash > 0){ const g = ctx.createRadialGradient(VW / 2, VH / 2, VH * 0.3, VW / 2, VH / 2, VW * 0.6); g.addColorStop(0, 'rgba(200,20,10,0)'); g.addColorStop(1, 'rgba(200,20,10,' + hurtFlash + ')'); ctx.fillStyle = g; ctx.fillRect(0, 0, VW, VH); }
 }

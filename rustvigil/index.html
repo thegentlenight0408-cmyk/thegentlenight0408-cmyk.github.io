@@ -3683,6 +3683,20 @@ function nearestEnemy(from, range){
 function fire(from, to, dmg, spd, col){
   let vx = to.x - from.x, vy = to.y - from.y; const L = Math.hypot(vx, vy) || 1;
   bullets.push({ x: from.x, y: from.y, vx: vx / L * spd, vy: vy / L * spd, dmg, life: 0.6, c: col });
+  if (from === mech) attachPlayerShot(bullets[bullets.length - 1]);
+}
+// 只保存射出當下的畫面偏移，不移動碰撞點；短距離內回接既有彈道。
+function attachPlayerShot(b){
+  if (mech.chassis !== 'anvil') return;
+  const m = playerMuzzle(), q = iso(mech.x, mech.y);
+  b.visualOffset = { x: m.x - q.x, y: m.y - q.y + 12 };
+  b.visualLife = b.life;
+}
+function projectilePoint(b, trail){
+  const age = b.visualLife - b.life, back = Math.min(trail, Math.max(0, age));
+  const q = iso(b.x - b.vx * back, b.y - b.vy * back);
+  const blend = Math.max(0, 1 - (age - back) / 0.12);
+  return { x: q.x + b.visualOffset.x * blend, y: q.y - 12 + b.visualOffset.y * blend };
 }
 function updateCombat(dt){
   shake = Math.max(0, shake - dt * 12);
@@ -3706,13 +3720,13 @@ function updateCombat(dt){
       if (w === 'gatling'){ mech.cd = 0.16; fire(mech, to, 2, 16, P.flame); shake = Math.max(shake, 1); sfx('gat'); muzzle = 0.05; casings(); }
       else if (w === 'shotgun'){ sfx('shot'); muzzle = 0.08;
         mech.cd = 0.6; const a0 = Math.atan2(to.y - mech.y, to.x - mech.x);
-        for (let i = -3; i <= 3; i++){ const a = a0 + i * 0.12; bullets.push({ x: mech.x, y: mech.y, vx: Math.cos(a) * 15, vy: Math.sin(a) * 15, dmg: 3, life: 0.32, c: P.flame }); }
+        for (let i = -3; i <= 3; i++){ const a = a0 + i * 0.12; bullets.push({ x: mech.x, y: mech.y, vx: Math.cos(a) * 15, vy: Math.sin(a) * 15, dmg: 3, life: 0.32, c: P.flame }); attachPlayerShot(bullets[bullets.length - 1]); }
         shake = 3;
       } else if (w === 'rail'){
         mech.cd = 1.1; const a = Math.atan2(to.y - mech.y, to.x - mech.x), L = 11;
         const ex = mech.x + Math.cos(a) * L, ey = mech.y + Math.sin(a) * L;
         for (const en of enemies.slice()){ const t2 = Math.max(0, Math.min(1, ((en.x - mech.x) * Math.cos(a) + (en.y - mech.y) * Math.sin(a)) / L)); const qx = mech.x + Math.cos(a) * L * t2, qy = mech.y + Math.sin(a) * L * t2; if (Math.hypot(en.x - qx, en.y - qy) < 0.6) hurtEnemy(en, 14); }
-        beams.push({ x1: mech.x, y1: mech.y, x2: ex, y2: ey, life: 0.18 }); pfx('zap', ex, ey, 1); shake = 4; sfx('rail'); muzzle = 0.1;
+        beams.push({ x1: mech.x, y1: mech.y, x2: ex, y2: ey, life: 0.18, visualStart: mech.chassis === 'anvil' ? playerMuzzle() : null }); pfx('zap', ex, ey, 1); shake = 4; sfx('rail'); muzzle = 0.1;
       }
     }
     if (keys.KeyQ && !mech.qHeld && mech.weapons.length > 1){ mech.wi = (mech.wi + 1) % mech.weapons.length; banner('武器：' + WNAME[mech.weapons[mech.wi]]); sfx('switch'); }
@@ -3962,11 +3976,12 @@ function draw(){
   g.addColorStop(0, 'rgba(242,161,59,.28)'); g.addColorStop(1, 'rgba(242,161,59,0)');
   ctx.fillStyle = g; ctx.fillRect(0, 0, VW, VH);
   for (let i = beams.length - 1; i >= 0; i--){ const bm = beams[i]; bm.life -= 0.016; if (bm.life <= 0){ beams.splice(i, 1); continue; }
-    const a = iso(bm.x1, bm.y1), b2 = iso(bm.x2, bm.y2);
-    ctx.strokeStyle = '#5ad0ff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(a.x - cx, a.y - cy - 30); ctx.lineTo(b2.x - cx, b2.y - cy - 12); ctx.stroke();
-    ctx.strokeStyle = '#e8f8ff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(a.x - cx, a.y - cy - 30); ctx.lineTo(b2.x - cx, b2.y - cy - 12); ctx.stroke(); }
-  for (const b of bullets){ const q = iso(b.x, b.y), r = iso(b.x - b.vx * 0.02, b.y - b.vy * 0.02);
-    ctx.strokeStyle = b.c; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(Math.round(q.x - cx), Math.round(q.y - cy - 12)); ctx.lineTo(Math.round(r.x - cx), Math.round(r.y - cy - 12)); ctx.stroke(); }
+    const origin = iso(bm.x1, bm.y1), a = bm.visualStart || { x: origin.x, y: origin.y - 30 }, b2 = iso(bm.x2, bm.y2);
+    ctx.strokeStyle = '#5ad0ff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(a.x - cx, a.y - cy); ctx.lineTo(b2.x - cx, b2.y - cy - 12); ctx.stroke();
+    ctx.strokeStyle = '#e8f8ff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(a.x - cx, a.y - cy); ctx.lineTo(b2.x - cx, b2.y - cy - 12); ctx.stroke(); }
+  for (const b of bullets){ const q = b.visualOffset ? projectilePoint(b, 0) : iso(b.x, b.y), r = b.visualOffset ? projectilePoint(b, 0.02) : iso(b.x - b.vx * 0.02, b.y - b.vy * 0.02);
+    const height = b.visualOffset ? 0 : 12;
+    ctx.strokeStyle = b.c; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(Math.round(q.x - cx), Math.round(q.y - cy - height)); ctx.lineTo(Math.round(r.x - cx), Math.round(r.y - cy - height)); ctx.stroke(); }
   drawWires(cx, cy); drawLampString(cx, cy); drawSmoke(cx, cy);
   drawDark(cx, cy);
   ctx.restore();

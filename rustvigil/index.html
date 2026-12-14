@@ -445,182 +445,9 @@ function mechSpr(id, dir, f, opt, prio){
   for (let ff = 0; ff < 4; ff++){ const t2 = PX.SPR[PX.mechKey(id, dir, ff, opt)]; if (t2) return t2; }
   return { img: chassisImg(id, dir, f, opt), ox: 44, oy: 76 };
 }
-// Stage A: AI-assisted reconstruction of shots/gpt_mech_sheet.png.
-// Six articulated horizontal voxel slice stacks, one physical depth buffer.
-const ANVIL_STACK = (() => {
-  const W=96,H=96,OX=48,OY=83,SE=.5,CE=Math.sqrt(.75);
-  const palette={rust:[166,82,47],cream:[194,174,135],steel:[65,57,49],dark:[31,30,29],gold:[220,164,41],glass:[255,189,64]};
-  function part(name){return {name,slices:[],cells:new Map()};}
-  const parts=['torso','leftLeg','rightLeg','leftArm','rightArm','backpack'].map(part);
-  function box(p,x,y,z,w,d,h,material){
-    for(let k=z;k<z+h;k++)for(let j=y;j<y+d;j++)for(let i=x;i<x+w;i++){
-      let m=material;
-      // World/model locked worn paint, hazard bands and panel rivets; no random shimmer.
-      if(material==='hazard')m=((i+k)%7<3)?'gold':'dark';
-      const base=palette[m]||palette.rust,wear=1;
-      const shade=(j===y?.83:1)*(k===z+h-1?1.12:1)*wear;
-      p.cells.set(i+','+j+','+k,base.map(v=>Math.min(255,Math.round(v*shade))));
-    }
-  }
-  // Sculpted solids remain actual horizontal occupancy slices, never view sprites.
-  function solid(p,x,y,z,w,d,h,mat,inside){
-    for(let k=0;k<h;k++)for(let j=0;j<d;j++)for(let i=0;i<w;i++)if(inside(i,j,k))box(p,x+i,y+j,z+k,1,1,1,mat);
-  }
-  function armor(p,x,y,z,w,d,h,mat,lean=0){
-    solid(p,x,y,z,w,d+Math.abs(lean)+2,h,mat,(i,j,k)=>{
-      const v=j-Math.round(k/h*lean)-Math.max(0,-lean),edge=Math.min(i,w-1-i);
-      return v>=0&&v<d&&edge+Math.min(v,d-1-v)>=Math.min(2,Math.floor(d/2))&&!(k>h-3&&edge<1);
-    });
-  }
-  function cylinder(p,x,y,z,r,len,axis,mat,hollow=false){
-    for(let k=-r;k<=r;k++)for(let i=-r;i<=r;i++)if(i*i+k*k<=r*r&&(!hollow||i*i+k*k>=(r-1)*(r-1)))
-      for(let j=0;j<len;j++)box(p,x+i,axis==='y'?y+j:y+k,axis==='y'?z+k:z+j,1,1,1,mat);
-  }
-  const [torso,ll,rl,la,ra,bp]=parts;
-  armor(torso,-11,-7,24,22,15,19,'rust',-3);
-  armor(torso,-10,5,25,20,4,10,'cream',-2);
-  armor(torso,-8,7,23,16,3,5,'hazard',0);
-  armor(torso,-8,-6,41,16,12,5,'cream',-1);
-  armor(torso,-6,5,35,12,4,10,'steel',-3);
-  armor(torso,-5,8,36,10,2,8,'gold',-3);
-  armor(torso,-4,9,37,8,1,6,'glass',-3);
-  box(torso,-3,9,39,1,1,3,'cream');box(torso,1,8,41,2,1,1,'cream');
-  armor(torso,-7,-5,20,14,11,5,'steel');
-  for(const x of [-10,8]){cylinder(torso,x,2,27,2,7,'z','steel');box(torso,x,5,28,2,1,5,'rust');}
-  for(const [p,x] of [[ll,-8],[rl,8]]){
-    cylinder(p,x,-1,21,4,4,'y','steel');
-    armor(p,x-4,-3,13,9,9,9,'rust',-4);
-    armor(p,x-3,3,15,7,3,7,'cream',-3);
-    cylinder(p,x,-4,12,4,4,'y','dark');cylinder(p,x,-1,12,3,2,'y','steel');
-    armor(p,x-3,-4,4,7,6,10,'steel',5);
-    armor(p,x-4,2,5,9,3,7,'hazard',1);
-    box(p,x-2,-3,6,1,2,7,'cream');box(p,x+2,-3,6,1,2,7,'rust');
-    cylinder(p,x,0,4,3,4,'y','dark');
-    armor(p,x-5,-4,0,11,13,4,'steel');armor(p,x-4,2,1,9,7,4,'rust',-1);
-    for(const dx of [-3,1])box(p,x+dx,7,1,2,2,2,'cream');
-  }
-  for(const [p,x] of [[la,-17],[ra,13]]){
-    cylinder(p,x,-3,34,4,6,'y','steel');
-    armor(p,x-5,-5,32,10,11,11,'rust',-2);
-    armor(p,x-4,5,34,8,2,6,p===la?'hazard':'cream',-1);
-    cylinder(p,x,0,28,3,6,'y','steel');
-    armor(p,x-3,-1,24,7,8,7,'rust');
-    box(p,x-4,-3,26,1,8,2,'gold');box(p,x+3,-3,26,1,8,2,'steel');
-  }
-  cylinder(la,-17,6,27,5,5,'y','steel');cylinder(la,-17,10,27,4,2,'y','gold');
-  cylinder(la,-17,12,27,3,1,'y','glass');
-  box(la,-20,13,27,7,1,1,'cream');box(la,-17,13,24,1,1,7,'steel');
-  cylinder(ra,13,4,27,5,7,'y','rust');cylinder(ra,13,9,27,5,3,'y','steel');
-  for(const [dx,dz] of [[-2,-2],[1,-2],[-3,1],[0,2],[3,1]]){
-    cylinder(ra,13+dx,11,27+dz,1,8,'y','steel');box(ra,13+dx,19,27+dz,1,1,1,'dark');
-  }
-  cylinder(ra,13,16,27,4,1,'y','steel',true);
-  armor(bp,-9,-12,28,18,5,15,'steel');armor(bp,-8,-14,32,8,4,9,'rust');
-  for(let z=30;z<39;z+=2)box(bp,-6,-15,z,12,1,1,'dark');
-  for(const x of [-6,5]){
-    cylinder(bp,x,-9,41,3,10,'z','rust');cylinder(bp,x,-9,50,2,7,'z','steel',true);
-    for(let z=44;z<50;z+=2)for(const dx of [-2,2])box(bp,x+dx,-11,z,1,1,1,'dark');
-  }
-  // Deliberate chipped panel edges / exposed fasteners, locked to model coordinates.
-  for(const p of parts)for(const [key,col] of p.cells){
-    const [x,y,z]=key.split(',').map(Number),open=(dx,dy,dz)=>!p.cells.has((x+dx)+','+(y+dy)+','+(z+dz));
-    const top=open(0,0,1),front=open(0,1,0),side=open(-1,0,0);
-    const edge=Number(top)+Number(front)+Number(side);
-    const chip=edge>=2&&((x+2*z)%9===0||((x-y+z)%17===0));
-    const light=top?1.22:front?1.02:side?.75:.84;
-    p.cells.set(key,(chip?palette.steel:col).map(v=>Math.min(255,Math.round(v*light))));
-  }
-  for(const p of parts){
-    const layers=new Map();
-    for(const [key,color] of p.cells){const [x,y,z]=key.split(',').map(Number);if(!layers.has(z))layers.set(z,[]);layers.get(z).push({x,y,color});}
-    p.slices=Array.from(layers,([z,cells])=>{
-      const xs=cells.map(c=>c.x),ys=cells.map(c=>c.y),minX=Math.min(...xs),maxX=Math.max(...xs)+1,minY=Math.min(...ys),maxY=Math.max(...ys)+1;
-      const width=maxX-minX,grid=new Array(width*(maxY-minY)).fill(null);
-      for(const cell of cells)grid[(cell.y-minY)*width+cell.x-minX]=cell.color;
-      return {z,cells:grid,width,minX,maxX,minY,maxY};
-    });
-    p.cells=null;
-  }
-  const canvas=document.createElement('canvas');canvas.width=W;canvas.height=H;
-  const g=canvas.getContext('2d'),image=g.createImageData(W,H),depth=new Float64Array(W*H);
-  function pose(s){
-    const swing=s.moving?Math.sin(s.phase)*3:0;
-    let body=Math.sin(s.time*2.2)*.45+(s.moving?Math.cos(s.phase*2)*.55:0);
-    if(s.jump>0){const t=s.jump;body+=t<.16?-2*Math.sin(t/.16*Math.PI):t>.84?-2*Math.sin((t-.84)/.16*Math.PI):Math.sin((t-.16)/.68*Math.PI)*16;}
-    body-=s.land*2;
-    return {torso:{y:0,z:body},leftLeg:{y:swing,z:Math.max(0,swing)*.7+Math.max(0,body-1)},rightLeg:{y:-swing,z:Math.max(0,-swing)*.7+Math.max(0,body-1)},leftArm:{y:-swing*.3,z:body},rightArm:{y:-s.recoil,z:body},backpack:{y:0,z:body}};
-  }
-  function project(x,y,z,a){a-=Math.PI/4;const c=Math.cos(a),s=Math.sin(a),X=x*c-y*s,Y=x*s+y*c;return {x:OX+X*1.15,y:OY+(Y*SE-z*CE)*1.15,d:Y*CE+z*SE};}
-  function write(i,d,color){const n=i*4,old=(image.data[n]<<16)|(image.data[n+1]<<8)|image.data[n+2],rgb=(color[0]<<16)|(color[1]<<8)|color[2];if(d>depth[i]||(d===depth[i]&&rgb<old)){depth[i]=d;image.data[n]=color[0];image.data[n+1]=color[1];image.data[n+2]=color[2];image.data[n+3]=255;}}
-  function armTransform(st,p){
-    const delta=p.name==='rightArm'&&Number.isFinite(st.aimAngle)?st.aimAngle-st.angle:0;
-    const c=Math.cos(delta),s=Math.sin(delta),px=13.5;
-    return {angle:st.angle+delta,dx:px-px*c,dy:-px*s};
-  }
-  function render(st,reverse=false,geometry=parts){
-    image.data.fill(0);depth.fill(-Infinity);const ps=pose(st);
-    // Inverse map each horizontal sub-slice. No painter/component order or depth bias.
-    for(const p of (reverse?geometry.slice().reverse():geometry)){
-      const t=ps[p.name],tr=armTransform(st,p),off=project(tr.dx,tr.dy,0,st.angle),c=Math.cos(tr.angle-Math.PI/4),sn=Math.sin(tr.angle-Math.PI/4);
-      const projected=(x,y,z)=>{const q=project(x,y,z,tr.angle);return {x:q.x+off.x-OX,y:q.y+off.y-OY};};
-      for(const layer of p.slices)for(const dz of [.25,.75]){
-        const z=layer.z+dz+t.z,corners=[];
-        for(const x of [layer.minX,layer.maxX])for(const y of [layer.minY,layer.maxY])corners.push(projected(x,y+t.y,z));
-        const x0=Math.max(0,Math.floor(Math.min(...corners.map(p=>p.x)))),x1=Math.min(W-1,Math.ceil(Math.max(...corners.map(p=>p.x))));
-        const y0=Math.max(0,Math.floor(Math.min(...corners.map(p=>p.y)))),y1=Math.min(H-1,Math.ceil(Math.max(...corners.map(p=>p.y))));
-        for(let sy=y0;sy<=y1;sy++)for(let sx=x0;sx<=x1;sx++){
-          const X=(sx+.5-off.x)/1.15,Y=((sy+.5-off.y)/1.15+z*CE)/SE;
-          const x=Math.floor(X*c+Y*sn),y=Math.floor(-X*sn+Y*c-t.y);
-          const color=x>=layer.minX&&x<layer.maxX&&y>=layer.minY&&y<layer.maxY?layer.cells[(y-layer.minY)*layer.width+x-layer.minX]:null;
-          if(color)write(sy*W+sx,Y*CE+z*SE+off.d,color);
-        }
-      }
-    }
-    g.putImageData(image,0,0);return {img:canvas,ox:OX,oy:OY};
-  }
-  function state(){return {angle:mech.stackAngle===undefined?target():mech.stackAngle,aimAngle:mech.stackAimAngle,phase:mech.anim*Math.PI/2,moving:mech.moving,time:mech.stackTime||0,recoil:mech.recoil>0?mech.recoil/mech.recoilDuration*mech.recoilPower:0,jump:mech.jt>0?1-mech.jt/.38:0,land:mech.stackLand||0};}
-  function target(){
-    if(Number.isFinite(mech.stackAimAngle)&&mech.stackHasTarget)return mech.stackAimAngle;
-    if(mech.moving&&Math.hypot(mech.lastWx||0,mech.lastWy||0)>.01)return Math.atan2(mech.lastWy,mech.lastWx);
-    return Number.isFinite(mech.stackAngle)?mech.stackAngle:[0,Math.PI/2,Math.PI,-Math.PI/2][mech.dir];
-  }
-  function aim(){
-    const e=nearestEnemy(mech,mech.weapons[mech.wi]==='rail'?10:6);
-    mech.stackHasTarget=!!e;
-    if(e)mech.stackAimAngle=Math.atan2(e.y-mech.y,e.x-mech.x);
-    else if(mech.moving)mech.stackAimAngle=undefined;
-  }
-  function update(dt){
-    mech.stackTime=(mech.stackTime||0)+dt;
-    const a=target();if(!Number.isFinite(mech.stackAngle))mech.stackAngle=a;
-    const diff=Math.atan2(Math.sin(a-mech.stackAngle),Math.cos(a-mech.stackAngle));mech.stackAngle+=diff*(1-Math.exp(-dt*14));
-    mech.stackLand=Math.max(0,(mech.stackLand||0)-dt*6);
-    if(mech.stackWasJump&&!(mech.jt>0))mech.stackLand=1;
-    mech.stackWasJump=mech.jt>0;
-  }
-  function muzzlePoint(){const s=state(),t=pose(s).rightArm,tr=armTransform(s,{name:'rightArm'}),off=project(tr.dx,tr.dy,0,s.angle),p=project(13.5,20+t.y,27+t.z,tr.angle);return {x:p.x+off.x-OX,y:p.y+off.y-OY,d:p.d+off.d};}
-  function depthProbe(){
-    // Two overlapping slabs: selected pixel sees the HIGH red slab in both orders.
-    // All six articulated names participate through the same production renderer.
-    const st={angle:Math.PI/4,phase:0,moving:false,time:0,recoil:0,jump:0,land:0};
-    const slabs=parts.map((p,i)=>({name:p.name,slices:[{z:i===0?12:0,minX:-5,maxX:5,minY:-30,maxY:30,width:10,cells:new Array(600).fill(i===0?[200,0,0]:[0,0,200])}]}));
-    const read=reverse=>{const s=render(st,reverse,slabs),v=s.img.getContext('2d').getImageData(48,78,1,1).data;return Array.from(v);};
-    const forward=read(false),reverse=read(true);
-    return forward[0]===200&&forward[2]===0&&forward[3]===255&&JSON.stringify(forward)===JSON.stringify(reverse);
-  }
-  return {parts,render,pose,state,update,aim,muzzlePoint,depthProbe};
-})();
-function stackEnabled(){return mech.chassis==='anvil'&&!window.RUSTVIGIL_LEGACY;}
-
 // 射擊後座僅處理已檢視的鐵砧上半身；腳底、世界座標與碰撞完全不動。
 const ANVIL_RECOIL = new WeakMap();
 function playerMechSpr(f, prio){
-  if (stackEnabled()){
-    const s = ANVIL_STACK.render(ANVIL_STACK.state());
-    // The legacy draw call adds a jump offset; the articulated stack already contains it.
-    const jz = mech.jt > 0 ? Math.sin((1 - mech.jt / .38) * Math.PI) * 14 : 0;
-    return {img:s.img,ox:s.ox,oy:s.oy-jz};
-  }
   const active = mech.recoil > 0 && !mech.dead;
   const dir = active ? mech.shotDir : mech.dir;
   const base = mechSpr(mech.chassis, dir, f, mechOpt(), prio);
@@ -650,10 +477,6 @@ function playerMechSpr(f, prio){
 // 原始鐵砧裁圖的槍管出口（非換裝素材）；背向左的出口被手臂遮住，取可見外緣。
 const ANVIL_MUZZLE = [[23, 37], [34, 38], [2, 32], [46, 31]];
 function playerMuzzle(){
-  if (stackEnabled()){
-    const q=iso(mech.x,mech.y),p=ANVIL_STACK.muzzlePoint();
-    return {x:q.x+p.x-48,y:q.y+p.y-83};
-  }
   const dir = mech.recoil > 0 ? mech.shotDir : mech.dir;
   const q = iso(mech.x, mech.y), im = GPT_MECH.anvil[dir];
   if (mech.chassis !== 'anvil' || !im.complete || !im.naturalWidth){
@@ -3876,8 +3699,6 @@ function projectilePoint(b, trail){
   return { x: q.x + b.visualOffset.x * blend, y: q.y - 12 + b.visualOffset.y * blend };
 }
 function updateCombat(dt){
-  const stackShots=[],stackBeams=[],stackJumping=mech.jt>0;
-  if (stackEnabled()) ANVIL_STACK.aim();
   shake = Math.max(0, shake - dt * 12);
   mech.recoil = Math.max(0, (mech.recoil || 0) - dt);
   if (mech.dead){
@@ -3893,9 +3714,6 @@ function updateCombat(dt){
       const ax = to.x - mech.x, ay = to.y - mech.y, shot = iso(ax, ay), length = Math.hypot(shot.x, shot.y) || 1;
       mech.shotDir = Math.abs(ax) > Math.abs(ay) ? (ax > 0 ? 0 : 2) : (ay > 0 ? 1 : 3);
       mech.shotVector = { x: shot.x / length, y: shot.y / length };
-      mech.stackShotAngle = Math.atan2(ay, ax); // Visual aim only; original combat vector is unchanged.
-      const bulletStart=bullets.length,beamStart=beams.length;
-      if(stackEnabled())mech.stackAimAngle=mech.stackShotAngle;
       mech.recoilDuration = w === 'gatling' ? 0.12 : w === 'shotgun' ? 0.18 : 0.22;
       mech.recoilPower = w === 'gatling' ? 2 : 3;
       mech.recoil = mech.recoilDuration;
@@ -3910,7 +3728,6 @@ function updateCombat(dt){
         for (const en of enemies.slice()){ const t2 = Math.max(0, Math.min(1, ((en.x - mech.x) * Math.cos(a) + (en.y - mech.y) * Math.sin(a)) / L)); const qx = mech.x + Math.cos(a) * L * t2, qy = mech.y + Math.sin(a) * L * t2; if (Math.hypot(en.x - qx, en.y - qy) < 0.6) hurtEnemy(en, 14); }
         beams.push({ x1: mech.x, y1: mech.y, x2: ex, y2: ey, life: 0.18, visualStart: mech.chassis === 'anvil' ? playerMuzzle() : null }); pfx('zap', ex, ey, 1); shake = 4; sfx('rail'); muzzle = 0.1;
       }
-      if(stackEnabled()){stackShots.push(...bullets.slice(bulletStart));stackBeams.push(...beams.slice(beamStart));}
     }
     if (keys.KeyQ && !mech.qHeld && mech.weapons.length > 1){ mech.wi = (mech.wi + 1) % mech.weapons.length; banner('武器：' + WNAME[mech.weapons[mech.wi]]); sfx('switch'); }
     mech.qHeld = keys.KeyQ;
@@ -3941,15 +3758,6 @@ function updateCombat(dt){
     if (dist(mech, camp) < 3 && mech.hp < mech.hpMax) mech.hp = Math.min(mech.hpMax, mech.hp + dt * 6);
     const med = world.objs.find(o => o.kind === 'plot' && o.type === 'medic' && o.level);
     if (med && dist(mech, med) < 2.8 && mech.hp < mech.hpMax){ mech.hp = Math.min(mech.hpMax, mech.hp + dt * 18); if (Math.random() < 0.3) parts.push({ x: mech.x, y: mech.y, z: 3, vx: 0, vy: 0, vz: 1.2, life: 0.6, c: '#7fff5a' }); }
-  }
-  if(stackEnabled()){
-    // Final visual snapshot AFTER jump/landing and recoil, BEFORE projectile integration.
-    // Neither spawn coordinates nor collision/damage trajectories are touched.
-    if(stackJumping)mech.stackWasJump=true;
-    ANVIL_STACK.update(dt);
-    const m=playerMuzzle();
-    for(const b of stackShots){const q=iso(b.x,b.y);b.visualOffset={x:m.x-q.x,y:m.y-q.y+12};}
-    for(const b of stackBeams)b.visualStart={x:m.x,y:m.y};
   }
   for (const o of world.objs){
     if (o.kind !== 'plot' || o.type !== 'turret' || o.level === 0) continue;
